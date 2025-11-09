@@ -1,0 +1,86 @@
+server:
+  port: 28000
+  security:
+    logout:
+      url: /logout
+      delete-cookies: JSESSIONID
+      invalidate-session: true
+spring:
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:database}
+    username: ${DB_USERNAME:username}
+    password: ${DB_PASSWORD:password}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  servlet:
+    session:
+      cookie:
+        name: JSESSIONID
+        secure: false
+        http-only: true
+        same-site: Lax
+      timeout: 60m
+      max-inactive-interval: 3600
+      max-sessions-per-user: 1
+      prevent-login-when-exceeded: false
+
+    multipart:
+      max-file-size: 2GB
+      max-request-size: 2GB
+
+  mail:
+    host: ${MAIL_HOST:smtp.example.com}
+    port: ${MAIL_PORT:465}
+    username: ${MAIL_USERNAME:email}
+    password: ${MAIL_PASSWORD:password}
+    protocol: smtps
+    default-encoding: UTF-8
+    properties:
+      mail:
+        smtp:
+          auth: true
+          ssl.enable: true
+          ssl.trust: ${MAIL_HOST:smtp.example.com}
+        debug: false
+
+
+    hikari:
+      maximum-pool-size: 10
+      max-lifetime: 300000       # 5분
+      idle-timeout: 60000        # 1분
+      validation-timeout: 5000   # 5초
+      connection-timeout: 30000  # 30초
+
+  jpa:
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.MySQL8Dialect
+        format_sql: true
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+
+  flyway:
+    enabled: false
+    locations: classpath:db/migration
+
+  cache:
+    type: redis
+
+  jackson:
+    time-zone: Asia/Seoul
+
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+
+springdoc:
+  api-docs:
+    path: /v1/api-docs
+  use-fqn: true
+
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+

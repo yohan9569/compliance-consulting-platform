@@ -1,0 +1,85 @@
+stages:
+  - build
+  - deploy
+
+variables:
+  TARGET_DIR: ${DEPLOY_TARGET_DIR:/app/deploy}
+  JAR_NAME: my-app-0.0.1-SNAPSHOT.jar
+
+build:
+  stage: build
+  image: gradle:8.5-jdk17
+  script:
+    - echo ">>> [$(date +'%F %T')] Starting Spring Boot build..."
+    - ./gradlew clean bootJar
+    - echo ">>> [$(date +'%F %T')] Build completed."
+  artifacts:
+    paths:
+      - build/libs/
+    expire_in: 1 day
+  tags:
+    - docker
+
+deploy:
+  stage: deploy
+  image: ${CI_IMAGE:alpine:latest}
+  script:
+    # SSH 접속 설정
+    - echo ">>> [$(date +'%F %T')] Configuring SSH..."
+    - mkdir -p ~/.ssh
+    - echo "$DEPLOY_SSH_KEY" | tr -d '\r' > ~/.ssh/id_rsa
+    - chmod 600 ~/.ssh/id_rsa
+    - echo "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+    # 서버 접속 확인
+    - echo ">>> [$(date +'%F %T')] Testing SSH connection..."
+    - ssh -o StrictHostKeyChecking=no ${DEPLOY_USER:ssh-user}@${DEPLOY_HOST:server.example.com} "echo SSH connection successful"
+
+    # 기존 JAR 백업
+    - echo ">>> [$(date +'%F %T')] Backing up previous JAR..."
+    - ssh ${DEPLOY_USER:ssh-user}@${DEPLOY_HOST:server.example.com} "mv -f $TARGET_DIR/$JAR_NAME $TARGET_DIR/$JAR_NAME.bak 2>/dev/null || true"
+
+    # 새로운 JAR 전송
+    - echo ">>> [$(date +'%F %T')] Transferring JAR..."
+    - scp build/libs/$JAR_NAME ${DEPLOY_USER:ssh-user}@${DEPLOY_HOST:server.example.com}:$TARGET_DIR/
+
+    # 프로세스 종료 및 애플리케이션 재시작
+    - echo ">>> [$(date +'%F %T')] Restarting app..."
+    - |
+      ssh ${DEPLOY_USER:ssh-user}@${DEPLOY_HOST:server.example.com} '
+        set -e
+
+        TARGET_DIR=${DEPLOY_TARGET_DIR:/app/deploy}
+        JAR_NAME=my-app-0.0.1-SNAPSHOT.jar
+        LOG_DIR=$TARGET_DIR/logs
+        APP_PORT=${APP_PORT:8080}
+
+        echo ">>> Preparing log directory..."
+        mkdir -p $LOG_DIR
+
+        echo ">>> Killing existing process on port $APP_PORT..."
+        PID=$(lsof -t -i :$APP_PORT || true)
+        if [ -n "$PID" ]; then
+          kill -9 $PID
+          echo ">>> Killed process on port $APP_PORT (PID=$PID)"
+        else
+          echo ">>> No process on port $APP_PORT"
+        fi
+
+        echo ">>> Starting new process..."
+        nohup java -jar $TARGET_DIR/$JAR_NAME > /dev/null 2>&1 &
+
+        # 2초 대기 후 프로세스 기동 확인
+        sleep 2
+        echo ">>> Verifying process..."
+        pgrep -f $JAR_NAME || (echo ">>> Failed to start app" && exit 1)
+      '
+
+    - echo ">>> [$(date +'%F %T')] ✅ Deployment completed successfully!"
+
+  dependencies:
+    - build
+  only:
+    - main
+  tags:
+    - docker
